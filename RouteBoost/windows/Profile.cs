@@ -56,9 +56,10 @@ internal static class Profile
 
         string addresses = Require(local, "Address");
         string allowed = Require(peer, "AllowedIPs");
-        bool compatible = addresses.Split(',').Select(ParseNetwork).ToArray()
-            .Any(network => network.Item1.AddressFamily == ip.AddressFamily);
-        if (!compatible)
+        var tunnelIps = addresses.Split(',').Select(ParseNetwork).ToArray()
+            .Select(network => network.Item1).Where(address => address.AddressFamily == ip.AddressFamily)
+            .Select(address => address + "/" + (address.GetAddressBytes().Length * 8)).ToArray();
+        if (tunnelIps.Length == 0)
             throw new FormatException("В профиле нет адреса нужной версии IP.");
         if (!allowed.Split(',').Select(ParseNetwork).ToArray().Any(network => Contains(network, ip)))
             throw new FormatException("Исходный профиль не разрешает маршрут до этого IP.");
@@ -67,7 +68,8 @@ internal static class Profile
         Require(peer, "PublicKey");
         Require(peer, "Endpoint");
         var output = new StringBuilder("[Interface]\r\n");
-        Append(output, local, "PrivateKey", "Address", "ListenPort", "MTU");
+        Append(output, local, "PrivateKey", "MTU");
+        output.AppendFormat("Address = {0}\r\n", string.Join(", ", tunnelIps));
         output.Append("\r\n[Peer]\r\n");
         Append(output, peer, "PublicKey", "PresharedKey", "Endpoint", "PersistentKeepalive");
         output.AppendFormat("AllowedIPs = {0}/{1}\r\n", ip, ip.GetAddressBytes().Length * 8);

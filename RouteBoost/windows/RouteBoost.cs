@@ -1,27 +1,42 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
+using System.Net;
 using System.Net.NetworkInformation;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 internal sealed class RouteBoost : Form
 {
-    private const int ProbeCount = 10;
-    private readonly TextBox address = new TextBox();
-    private readonly CheckBox fortniteAuto = new CheckBox();
-    private readonly Label fortniteStatus = new Label();
-    private readonly Timer fortniteTimer = new Timer { Interval = 2000 };
-    private FortniteLog fortniteLog;
-    private bool fortniteReading;
-    private readonly Label directResult = new Label();
-    private readonly Label tunnelResult = new Label();
-    private readonly Label status = new Label();
-    private readonly Button exportButton;
-    private readonly Button directButton;
-    private readonly Button tunnelButton;
+    private static readonly Dictionary<string, string> GameNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["FortniteClient-Win64-Shipping"] = "Fortnite",
+        ["cs2"] = "Counter-Strike 2",
+        ["VALORANT-Win64-Shipping"] = "VALORANT",
+        ["r5apex"] = "Apex Legends",
+        ["RobloxPlayerBeta"] = "Roblox",
+        ["Minecraft.Windows"] = "Minecraft for Windows",
+        ["TslGame"] = "PUBG",
+        ["Overwatch"] = "Overwatch 2",
+        ["RainbowSix"] = "Rainbow Six Siege",
+        ["dota2"] = "Dota 2",
+        ["League of Legends"] = "League of Legends",
+        ["cod"] = "Call of Duty",
+    };
+
+    private readonly ComboBox games = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly Button compare = new Button { Text = "Сравнить пинг", AutoSize = true };
+    private readonly Label directResult = new Label { AutoSize = true };
+    private readonly Label tunnelResult = new Label { AutoSize = true };
+    private readonly Label difference = new Label { AutoSize = true };
+    private readonly Label status = new Label { AutoSize = true, MaximumSize = new Size(540, 0) };
+    private string profilePath;
+    private bool running;
+    private const int ProbeCount = 8;
 
     [STAThread]
     private static void Main()
@@ -36,186 +51,293 @@ internal sealed class RouteBoost : Form
         Text = "RouteBoost";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(585, 400);
-        MinimumSize = new Size(540, 360);
+        ClientSize = new Size(585, 330);
+        MinimumSize = new Size(540, 350);
         Font = new Font("Segoe UI", 10);
+
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            AutoScroll = true,
-            Padding = new Padding(18),
+            Dock = DockStyle.Fill, ColumnCount = 1, AutoScroll = true, Padding = new Padding(18),
         };
         Controls.Add(layout);
-
-        layout.Controls.Add(Instruction("IP игрового сервера"));
-        address.Dock = DockStyle.Top;
-        layout.Controls.Add(address);
-        fortniteAuto.Text = "Автоопределение IP в Fortnite";
-        fortniteAuto.AutoSize = true;
-        layout.Controls.Add(fortniteAuto);
-        fortniteStatus.AutoSize = true;
-        layout.Controls.Add(fortniteStatus);
-        fortniteTimer.Tick += async (sender, args) => await UpdateFortniteAddress();
-        fortniteAuto.CheckedChanged += async (sender, args) =>
-        {
-            address.ReadOnly = fortniteAuto.Checked;
-            fortniteLog = fortniteAuto.Checked ? new FortniteLog() : null;
-            fortniteTimer.Enabled = fortniteAuto.Checked;
-            fortniteStatus.Text = "";
-            if (fortniteAuto.Checked)
-            {
-                address.Clear();
-                await UpdateFortniteAddress();
-            }
-        };
-        FormClosed += (sender, args) => fortniteTimer.Dispose();
-
-        exportButton = ActionButton("Создать профиль из файла WireGuard…");
-        exportButton.Margin = new Padding(3, 10, 3, 7);
-        exportButton.Click += (sender, args) => ExportProfile();
-        layout.Controls.Add(exportButton);
-
-        layout.Controls.Add(Instruction("Перед замером отключите туннель WireGuard."));
-        directButton = AddProbe(layout, "Замерить напрямую", directResult);
-        layout.Controls.Add(Instruction("Перед замером включите созданный профиль в WireGuard."));
-        tunnelButton = AddProbe(layout, "Замерить через WireGuard", tunnelResult);
-
-        status.AutoSize = true;
+        layout.Controls.Add(new Label { Text = "Запущенные игры", AutoSize = true });
+        games.Dock = DockStyle.Top;
+        games.DropDown += (sender, args) => RefreshGames();
+        games.SelectionChangeCommitted += (sender, args) => ResetResults();
+        layout.Controls.Add(games);
+        compare.Margin = new Padding(3, 10, 3, 8);
+        layout.Controls.Add(compare);
+        layout.Controls.Add(directResult);
+        layout.Controls.Add(tunnelResult);
+        layout.Controls.Add(difference);
         status.Margin = new Padding(3, 12, 3, 3);
         layout.Controls.Add(status);
-        address.TextChanged += (sender, args) => ResetResults();
+
+        compare.Click += async (sender, args) => await Compare();
+        FormClosing += (sender, args) =>
+        {
+            if (running && args.CloseReason == CloseReason.UserClosing)
+            {
+                args.Cancel = true;
+                status.Text = "Дождитесь завершения замера и отключения тестового туннеля.";
+            }
+        };
+        RefreshGames();
         ResetResults();
-        ActiveControl = address;
     }
 
-    private async Task UpdateFortniteAddress()
+    private void RefreshGames()
     {
-        if (!address.Enabled || fortniteReading || fortniteLog == null) return;
-        var reader = fortniteLog;
-        fortniteReading = true;
-        try
+        var current = games.SelectedItem as Game;
+        var found = new List<Game>();
+        int ownId;
+        int sessionId;
+        using (var own = Process.GetCurrentProcess())
         {
-            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "FortniteGame", "Saved", "Logs", "FortniteGame.log");
-            var detected = await Task.Run(() => reader.Read(path));
-            if (IsDisposed || reader != fortniteLog || !address.Enabled) return;
-            string value = detected == null ? "" : detected.ToString();
-            if (address.Text != value) address.Text = value;
-            fortniteStatus.Text = detected == null
-                ? "Ожидаю адрес матча в журнале Fortnite."
-                : "Адрес матча найден в журнале Fortnite.";
+            ownId = own.Id;
+            sessionId = own.SessionId;
         }
-        catch (IOException)
+        foreach (Process process in Process.GetProcesses())
         {
-            if (!IsDisposed && reader == fortniteLog)
-                fortniteStatus.Text = "Журнал временно недоступен. Повторяю проверку.";
+            using (process)
+            {
+                try
+                {
+                    if (process.Id == ownId || process.SessionId != sessionId) continue;
+                    string name = process.ProcessName;
+                    string label;
+                    bool recognized = GameNames.TryGetValue(name, out label);
+                    if (!recognized)
+                    {
+                        if (process.MainWindowHandle == IntPtr.Zero || string.IsNullOrWhiteSpace(process.MainWindowTitle))
+                            continue;
+                        label = process.MainWindowTitle.Trim();
+                        if (label.Length > 90) label = label.Substring(0, 87) + "…";
+                    }
+                    found.Add(new Game(process.Id, label, name, recognized));
+                }
+                catch (InvalidOperationException) { }
+                catch (Win32Exception) { }
+            }
         }
-        catch (UnauthorizedAccessException)
-        {
-            if (!IsDisposed && reader == fortniteLog)
-                fortniteStatus.Text = "Нет доступа к журналу Fortnite.";
-        }
-        finally { fortniteReading = false; }
-    }
-
-    private static Label Instruction(string text)
-    {
-        return new Label { Text = text, AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
-    }
-
-    private static Button ActionButton(string text)
-    {
-        return new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
-    }
-
-    private Button AddProbe(TableLayoutPanel layout, string text, Label result)
-    {
-        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        var button = ActionButton(text);
-        result.AutoSize = true;
-        result.Margin = new Padding(10, 7, 3, 3);
-        row.Controls.Add(button);
-        row.Controls.Add(result);
-        layout.Controls.Add(row);
-        button.Click += async (sender, args) => await Measure(result);
-        return button;
+        Game[] sorted = found.OrderByDescending(game => game.Recognized).ThenBy(game => game.Label).ToArray();
+        games.BeginUpdate();
+        games.Items.Clear();
+        games.Items.AddRange(sorted);
+        int index = current == null ? -1 : Array.FindIndex(sorted, game => game.Id == current.Id && game.Name == current.Name);
+        if (index < 0 && sorted.Count(game => game.Recognized) == 1) index = 0;
+        games.SelectedIndex = index;
+        games.EndUpdate();
     }
 
     private void ResetResults()
     {
-        directResult.Text = tunnelResult.Text = "—";
-        status.Text = "Введите IP сервера для замера или создания профиля.";
+        directResult.Text = "Напрямую: —";
+        tunnelResult.Text = "Через WireGuard: —";
+        difference.Text = "Разница: —";
+        status.Text = "Выберите запущенную игру и зайдите на сервер или в матч.";
     }
 
-    private void ExportProfile()
+    private async Task Compare()
     {
+        var game = games.SelectedItem as Game;
+        if (game == null || !game.IsRunning())
+        {
+            RefreshGames();
+            status.Text = "Запустите игру и выберите её в списке.";
+            return;
+        }
+
+        running = true;
+        compare.Enabled = games.Enabled = false;
+        ResetResults();
+        Tunnel tunnel = null;
+        string cleanupError = null;
         try
         {
-            var ip = Profile.GameAddress(address.Text);
-            using (var open = new OpenFileDialog { Filter = "WireGuard (*.conf)|*.conf", Title = "Выберите исходный профиль" })
+            status.Text = "Ищу сервер игры. Оставайтесь в матче.";
+            IPAddress ip = await Detect(game);
+            if (ip == null || !game.IsRunning())
             {
-                if (open.ShowDialog(this) != DialogResult.OK) return;
-                string profile = Profile.ForGame(File.ReadAllText(open.FileName, new UTF8Encoding(false, true)), ip);
-                using (var save = new SaveFileDialog { Filter = open.Filter, FileName = "RouteBoost.conf", Title = "Сохранить новый профиль" })
-                {
-                    if (save.ShowDialog(this) != DialogResult.OK) return;
-                    string path = save.FileName;
-                    using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    using (var writer = new StreamWriter(file, new UTF8Encoding(false)))
-                        writer.Write(profile);
-                }
+                status.Text = "Адрес сервера не определился. Зайдите в матч и повторите.";
+                return;
             }
-            status.Text = "Профиль сохранён. Импортируйте его в WireGuard.";
+
+            var directInterface = Tunnel.BestInterface(ip);
+            if (directInterface == null || directInterface.NetworkInterfaceType == NetworkInterfaceType.Tunnel ||
+                new[] { "WireGuard", "Wintun", "Tailscale", " VPN", "TAP-Windows" }
+                    .Any(word => directInterface.Description.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                status.Text = "Отключите текущий VPN для прямого замера и повторите.";
+                return;
+            }
+
+            status.Text = "Измеряю пинг без тестового туннеля…";
+            long[] direct = await Measure(ip);
+            if (Tunnel.BestInterface(ip)?.Id != directInterface.Id)
+                throw new InvalidOperationException("Маршрут изменился во время прямого замера. Повторите.");
+            directResult.Text = "Напрямую: " + Describe(direct);
+
+            string wireGuard = Tunnel.FindWireGuard();
+            if (!File.Exists(wireGuard))
+            {
+                status.Text = "Для второго замера установите WireGuard для Windows.";
+                return;
+            }
+            if (!ChooseProfile())
+            {
+                status.Text = "Для второго замера нужен рабочий профиль WireGuard (.conf).";
+                return;
+            }
+            string split;
+            try
+            {
+                split = await Task.Run(() => Profile.ForGame(File.ReadAllText(profilePath), ip));
+            }
+            catch
+            {
+                profilePath = null;
+                throw;
+            }
+
+            if (!game.IsRunning())
+                throw new InvalidOperationException("Игра закрылась до второго замера.");
+            if (Tunnel.BestInterface(ip)?.Id != directInterface.Id)
+                throw new InvalidOperationException("Маршрут изменился перед вторым замером. Повторите.");
+
+            status.Text = "Включаю временный маршрут WireGuard…";
+            tunnel = new Tunnel(wireGuard, ip);
+            await tunnel.Start(split);
+            status.Text = "Измеряю пинг через WireGuard…";
+            long[] routed = await Measure(ip);
+            if (!tunnel.IsTestRoute())
+                throw new InvalidOperationException("Маршрут изменился во время замера WireGuard. Повторите.");
+            tunnelResult.Text = "Через WireGuard: " + Describe(routed);
+            difference.Text = Difference(direct, routed);
+            status.Text = "Замеры завершены. Отключаю тестовый туннель…";
         }
         catch (FormatException error) { status.Text = error.Message; }
-        catch (DecoderFallbackException) { status.Text = "Выберите текстовый профиль в кодировке UTF-8."; }
-        catch (UnauthorizedAccessException) { status.Text = "Нет доступа к выбранному файлу или папке."; }
-        catch (IOException) { status.Text = "Не удалось прочитать или сохранить файл. Выберите новое имя."; }
-    }
-
-    private async Task Measure(Label result)
-    {
-        try
+        catch (PingException) { status.Text = "Windows не смогла выполнить замер ICMP."; }
+        catch (InvalidOperationException error) { status.Text = error.Message; }
+        catch (NetworkInformationException) { status.Text = "Не удалось проверить сетевой маршрут Windows."; }
+        catch (Win32Exception error) { status.Text = "Windows не смогла выполнить замер: " + error.Message; }
+        catch (UnauthorizedAccessException) { status.Text = "Windows отказала в доступе к сети или профилю."; }
+        catch (IOException) { status.Text = "Не удалось прочитать журнал игры или профиль WireGuard."; }
+        finally
         {
-            var ip = Profile.GameAddress(address.Text);
-            SetControls(false);
-            result.Text = "Замер…";
-            status.Text = "Отправляю " + ProbeCount + " ICMP-запросов на " + ip + ".";
-            var samples = new List<long>();
-            using (var ping = new Ping())
+            if (tunnel != null)
             {
-                for (int i = 0; i < ProbeCount; i++)
-                {
-                    PingReply reply = await ping.SendPingAsync(ip, 1000);
-                    if (reply.Status == IPStatus.Success) samples.Add(reply.RoundtripTime);
-                    if (i + 1 < ProbeCount) await Task.Delay(150);
-                }
+                try { await tunnel.Stop(); }
+                catch (Exception error) { cleanupError = "Не удалось убрать временный туннель: " + error.Message; }
+                if (cleanupError != null) status.Text = cleanupError;
+                else if (tunnelResult.Text != "Через WireGuard: —") status.Text = "Готово. Тестовый туннель отключён.";
             }
-            result.Text = Describe(samples);
-            status.Text = "Замер завершён.";
+            compare.Enabled = games.Enabled = true;
+            running = false;
         }
-        catch (FormatException error) { status.Text = error.Message; }
-        catch (PingException)
+    }
+
+    private bool ChooseProfile()
+    {
+        if (profilePath != null && File.Exists(profilePath)) return true;
+        using (var dialog = new OpenFileDialog
         {
-            result.Text = "—";
-            status.Text = "Windows не смог выполнить проверку ICMP.";
+            Filter = "WireGuard (*.conf)|*.conf",
+            Title = "Выберите рабочий профиль WireGuard",
+        })
+        {
+            if (dialog.ShowDialog(this) != DialogResult.OK) return false;
+            profilePath = dialog.FileName;
+            return true;
         }
-        finally { if (!IsDisposed) SetControls(true); }
     }
 
-    private void SetControls(bool enabled)
+    private static async Task<IPAddress> Detect(Game game)
     {
-        fortniteAuto.Enabled = address.Enabled = exportButton.Enabled = directButton.Enabled = tunnelButton.Enabled = enabled;
+        if (game.Name.Equals("FortniteClient-Win64-Shipping", StringComparison.OrdinalIgnoreCase))
+        {
+            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FortniteGame", "Saved", "Logs", "FortniteGame.log");
+            IPAddress logged = await Task.Run(() =>
+            {
+                // Logs from an earlier game process cannot identify the current match.
+                if (File.GetLastWriteTimeUtc(path) < game.StartTimeUtc()) return null;
+                return new FortniteLog().Read(path);
+            });
+            if (logged != null) return logged;
+        }
+        return await Task.Run(() => GameTraffic.Detect(game.Id));
     }
 
-    private static string Describe(List<long> samples)
+    private static async Task<long[]> Measure(IPAddress ip)
     {
-        int count = samples.Count;
-        string missed = "без ответа " + (ProbeCount - count) * 100 / ProbeCount + "%";
-        if (count == 0) return missed;
+        var samples = new List<long>();
+        using (var ping = new Ping())
+        {
+            for (int i = 0; i < ProbeCount; i++)
+            {
+                PingReply reply = await ping.SendPingAsync(ip, 1000);
+                if (reply.Status == IPStatus.Success) samples.Add(reply.RoundtripTime);
+                if (i + 1 < ProbeCount) await Task.Delay(150);
+            }
+        }
         samples.Sort();
-        double median = (samples[(count - 1) / 2] + samples[count / 2]) / 2.0;
-        return string.Format("медиана {0:g} мс · {1}", median, missed);
+        return samples.ToArray();
+    }
+
+    private static double Median(long[] samples)
+    {
+        return (samples[(samples.Length - 1) / 2] + samples[samples.Length / 2]) / 2.0;
+    }
+
+    private static string Describe(long[] samples)
+    {
+        string dropped = (ProbeCount - samples.Length) + "/" + ProbeCount + " без ответа";
+        return samples.Length == 0 ? dropped : Median(samples).ToString("0.#") + " мс · " + dropped;
+    }
+
+    private static string Difference(long[] direct, long[] routed)
+    {
+        if (direct.Length == 0 || routed.Length == 0) return "Разница: недостаточно ответов";
+        double gain = Median(direct) - Median(routed);
+        if (gain == 0) return "Разница: 0 мс";
+        return "Через WireGuard " + (gain > 0 ? "быстрее" : "медленнее") + " на " +
+            Math.Abs(gain).ToString("0.#") + " мс";
+    }
+
+    private sealed class Game
+    {
+        internal readonly int Id;
+        internal readonly string Label;
+        internal readonly string Name;
+        internal readonly bool Recognized;
+
+        internal Game(int id, string label, string name, bool recognized)
+        {
+            Id = id;
+            Label = label;
+            Name = name;
+            Recognized = recognized;
+        }
+
+        internal bool IsRunning()
+        {
+            try
+            {
+                using (var process = Process.GetProcessById(Id))
+                    return !process.HasExited && process.ProcessName.Equals(Name, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            catch (Win32Exception) { return false; }
+        }
+
+        internal DateTime StartTimeUtc()
+        {
+            using (var process = Process.GetProcessById(Id))
+                return process.StartTime.ToUniversalTime();
+        }
+
+        public override string ToString() { return Label; }
     }
 }
