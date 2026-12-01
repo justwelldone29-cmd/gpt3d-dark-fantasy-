@@ -12,28 +12,53 @@ using System.Windows.Forms;
 
 internal sealed class RouteBoost : Form
 {
-    private static readonly Dictionary<string, string> GameNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    private static readonly KeyValuePair<string, string>[] GameCatalog =
     {
-        ["FortniteClient-Win64-Shipping"] = "Fortnite",
-        ["cs2"] = "Counter-Strike 2",
-        ["VALORANT-Win64-Shipping"] = "VALORANT",
-        ["r5apex"] = "Apex Legends",
-        ["RobloxPlayerBeta"] = "Roblox",
-        ["Minecraft.Windows"] = "Minecraft for Windows",
-        ["TslGame"] = "PUBG",
-        ["Overwatch"] = "Overwatch 2",
-        ["RainbowSix"] = "Rainbow Six Siege",
-        ["dota2"] = "Dota 2",
-        ["League of Legends"] = "League of Legends",
-        ["cod"] = "Call of Duty",
+        Entry("FortniteClient-Win64-Shipping", "Fortnite"),
+        Entry("PioneerGame", "ARC Raiders"),
+        Entry("RustClient", "Rust"),
+        Entry("cs2", "Counter-Strike 2"),
+        Entry("VALORANT-Win64-Shipping", "VALORANT"),
+        Entry("r5apex", "Apex Legends"),
+        Entry("RobloxPlayerBeta", "Roblox"),
+        Entry("Minecraft.Windows", "Minecraft for Windows"),
+        Entry("TslGame", "PUBG"),
+        Entry("Overwatch", "Overwatch 2"),
+        Entry("RainbowSix", "Rainbow Six Siege"),
+        Entry("dota2", "Dota 2"),
+        Entry("League of Legends", "League of Legends"),
+        Entry("cod", "Call of Duty"),
     };
 
-    private readonly ComboBox games = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-    private readonly Button compare = new Button { Text = "Сравнить пинг", AutoSize = true };
+    private static KeyValuePair<string, string> Entry(string process, string label)
+    {
+        return new KeyValuePair<string, string>(process, label);
+    }
+
+    private static readonly Dictionary<string, string> GameNames =
+        GameCatalog.Concat(new[] { Entry("PioneerGame-Win64-Shipping", "ARC Raiders") })
+            .ToDictionary(game => game.Key, game => game.Value, StringComparer.OrdinalIgnoreCase);
+    private static readonly Color Canvas = Color.FromArgb(22, 24, 27);
+    private static readonly Color Surface = Color.FromArgb(34, 37, 42);
+    private static readonly Color Border = Color.FromArgb(68, 73, 78);
+    private static readonly Color Ink = Color.FromArgb(245, 245, 239);
+    private static readonly Color Muted = Color.FromArgb(180, 187, 193);
+    private static readonly Color Accent = Color.FromArgb(214, 242, 151);
+
+    private readonly FlowLayoutPanel games = new FlowLayoutPanel
+    {
+        Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true,
+    };
+    private readonly Timer gameRefresh = new Timer { Interval = 3500 };
+    private readonly Button compare = new Button { Text = "Сравнить пинг", Height = 46, Dock = DockStyle.Top };
     private readonly Label directResult = new Label { AutoSize = true };
     private readonly Label tunnelResult = new Label { AutoSize = true };
-    private readonly Label difference = new Label { AutoSize = true };
-    private readonly Label status = new Label { AutoSize = true, MaximumSize = new Size(540, 0) };
+    private readonly Label difference = new Label { AutoSize = true, ForeColor = Accent };
+    private readonly Label status = new Label { AutoSize = true, MaximumSize = new Size(240, 0), ForeColor = Muted };
+    private readonly Label selection = new Label { AutoSize = true, MaximumSize = new Size(240, 0) };
+    private readonly ToolTip gameTips = new ToolTip();
+    private Game[] catalog = new Game[0];
+    private Game selected;
     private string profilePath;
     private bool running;
     private const int ProbeCount = 8;
@@ -51,28 +76,66 @@ internal sealed class RouteBoost : Form
         Text = "RouteBoost";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(585, 330);
-        MinimumSize = new Size(540, 350);
+        ClientSize = new Size(1000, 620);
+        MinimumSize = new Size(720, 470);
         Font = new Font("Segoe UI", 10);
+        BackColor = Canvas;
+        ForeColor = Ink;
 
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 1, AutoScroll = true, Padding = new Padding(18),
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Padding = new Padding(24),
         };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 290));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(layout);
-        layout.Controls.Add(new Label { Text = "Запущенные игры", AutoSize = true });
-        games.Dock = DockStyle.Top;
-        games.DropDown += (sender, args) => RefreshGames();
-        games.SelectionChangeCommitted += (sender, args) => ResetResults();
-        layout.Controls.Add(games);
-        compare.Margin = new Padding(3, 10, 3, 8);
-        layout.Controls.Add(compare);
-        layout.Controls.Add(directResult);
-        layout.Controls.Add(tunnelResult);
-        layout.Controls.Add(difference);
-        status.Margin = new Padding(3, 12, 3, 3);
-        layout.Controls.Add(status);
 
+        var header = new Label
+        {
+            Text = "RouteBoost", AutoSize = true, Font = new Font(Font.FontFamily, 23, FontStyle.Bold),
+            Margin = new Padding(0, 0, 0, 22),
+        };
+        layout.Controls.Add(header, 0, 0);
+        layout.SetColumnSpan(header, 2);
+
+        var library = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 0, 20, 0),
+        };
+        library.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        library.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        library.Controls.Add(new Label { Text = "Игры", AutoSize = true, Margin = new Padding(3, 0, 0, 12) });
+        library.Controls.Add(games);
+        layout.Controls.Add(library, 0, 1);
+
+        var panel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 1, AutoScroll = true, BackColor = Surface,
+            Padding = new Padding(20), Margin = Padding.Empty,
+        };
+        selection.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
+        selection.Margin = new Padding(3, 0, 0, 18);
+        panel.Controls.Add(selection);
+        compare.FlatStyle = FlatStyle.Flat;
+        compare.FlatAppearance.BorderSize = 0;
+        compare.FlatAppearance.MouseOverBackColor = Color.FromArgb(228, 250, 178);
+        compare.BackColor = Accent;
+        compare.ForeColor = Canvas;
+        compare.Margin = new Padding(3, 0, 3, 20);
+        compare.Cursor = Cursors.Hand;
+        panel.Controls.Add(compare);
+        foreach (Label result in new[] { directResult, tunnelResult, difference })
+        {
+            result.Margin = new Padding(3, 0, 3, 12);
+            panel.Controls.Add(result);
+        }
+        status.Margin = new Padding(3, 8, 3, 3);
+        panel.Controls.Add(status);
+        layout.Controls.Add(panel, 1, 1);
+
+        compare.Enabled = false;
         compare.Click += async (sender, args) => await Compare();
         FormClosing += (sender, args) =>
         {
@@ -82,13 +145,14 @@ internal sealed class RouteBoost : Form
                 status.Text = "Дождитесь завершения замера и отключения тестового туннеля.";
             }
         };
-        RefreshGames();
+        Shown += (sender, args) => { RefreshGames(); gameRefresh.Start(); };
+        gameRefresh.Tick += (sender, args) => { if (!running) RefreshGames(); };
+        FormClosed += (sender, args) => { gameRefresh.Dispose(); gameTips.Dispose(); };
         ResetResults();
     }
 
     private void RefreshGames()
     {
-        var current = games.SelectedItem as Game;
         var found = new List<Game>();
         int ownId;
         int sessionId;
@@ -120,14 +184,70 @@ internal sealed class RouteBoost : Form
                 catch (Win32Exception) { }
             }
         }
-        Game[] sorted = found.OrderByDescending(game => game.Recognized).ThenBy(game => game.Label).ToArray();
-        games.BeginUpdate();
-        games.Items.Clear();
-        games.Items.AddRange(sorted);
-        int index = current == null ? -1 : Array.FindIndex(sorted, game => game.Id == current.Id && game.Name == current.Name);
-        if (index < 0 && sorted.Count(game => game.Recognized) == 1) index = 0;
-        games.SelectedIndex = index;
-        games.EndUpdate();
+
+        Game[] updated = GameCatalog.Select(entry =>
+                found.Where(game => game.Recognized && game.Label == entry.Value)
+                    .OrderBy(game => game.Id).FirstOrDefault() ?? new Game(0, entry.Value, entry.Key, true))
+            .Concat(found.Where(game => !game.Recognized).OrderBy(game => game.Label).ThenBy(game => game.Id))
+            .ToArray();
+        if (updated.Select(game => (game.Id, game.Name, game.Label))
+            .SequenceEqual(catalog.Select(game => (game.Id, game.Name, game.Label)))) return;
+
+        catalog = updated;
+        Game current = selected;
+        selected = current == null ? null : catalog.FirstOrDefault(game => game.Key == current.Key);
+        if (selected == null)
+        {
+            var active = catalog.Where(game => game.Recognized && game.Id != 0).Take(2).ToArray();
+            if (active.Length == 1) selected = active[0];
+        }
+
+        games.SuspendLayout();
+        Point scroll = games.AutoScrollPosition;
+        gameTips.RemoveAll();
+        while (games.Controls.Count > 0) games.Controls[0].Dispose();
+        foreach (Game game in catalog)
+        {
+            string availability = game.Id == 0 ? "Не запущена" : game.Recognized ? "Запущена" : "Открытое окно";
+            var card = new Button
+            {
+                Size = new Size(188, 88), Margin = new Padding(3, 3, 9, 9), Padding = new Padding(11),
+                Text = game.Label + Environment.NewLine + availability, Tag = game,
+                FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft, Cursor = Cursors.Hand,
+                UseMnemonic = false, AccessibleName = game.Label + ", " + availability,
+            };
+            card.FlatAppearance.MouseOverBackColor = Color.FromArgb(49, 55, 62);
+            card.Click += (sender, args) => SelectGame((Game)((Button)sender).Tag);
+            gameTips.SetToolTip(card, game.Label);
+            games.Controls.Add(card);
+        }
+        games.ResumeLayout(true);
+        games.AutoScrollPosition = new Point(-scroll.X, -scroll.Y);
+        PaintSelection();
+        if (current?.Key != selected?.Key || current?.Id != selected?.Id) ResetResults();
+    }
+
+    private void SelectGame(Game game)
+    {
+        if (selected?.Key == game.Key) return;
+        selected = game;
+        PaintSelection();
+        ResetResults();
+    }
+
+    private void PaintSelection()
+    {
+        foreach (Button card in games.Controls)
+        {
+            var game = (Game)card.Tag;
+            bool active = selected?.Key == game.Key;
+            card.BackColor = active ? Color.FromArgb(47, 57, 39) : Surface;
+            card.ForeColor = game.Id == 0 && !active ? Muted : Ink;
+            card.FlatAppearance.BorderColor = active ? Accent : game.Id != 0 ? Muted : Border;
+            card.FlatAppearance.BorderSize = active ? 2 : 1;
+        }
+        selection.Text = selected?.Label ?? "Выберите игру";
+        compare.Enabled = selected != null && !running;
     }
 
     private void ResetResults()
@@ -135,16 +255,18 @@ internal sealed class RouteBoost : Form
         directResult.Text = "Напрямую: —";
         tunnelResult.Text = "Через WireGuard: —";
         difference.Text = "Разница: —";
-        status.Text = "Выберите запущенную игру и зайдите на сервер или в матч.";
+        status.Text = selected == null ? "Выберите игру в каталоге." :
+            selected.Id == 0 ? "Запустите игру и зайдите в матч." :
+            "Зайдите в матч и нажмите «Сравнить пинг».";
     }
 
     private async Task Compare()
     {
-        var game = games.SelectedItem as Game;
+        RefreshGames();
+        Game game = selected;
         if (game == null || !game.IsRunning())
         {
-            RefreshGames();
-            status.Text = "Запустите игру и выберите её в списке.";
+            status.Text = "Запустите выбранную игру и зайдите в матч.";
             return;
         }
 
@@ -232,8 +354,9 @@ internal sealed class RouteBoost : Form
                 if (cleanupError != null) status.Text = cleanupError;
                 else if (tunnelResult.Text != "Через WireGuard: —") status.Text = "Готово. Тестовый туннель отключён.";
             }
-            compare.Enabled = games.Enabled = true;
             running = false;
+            games.Enabled = true;
+            compare.Enabled = selected != null;
         }
     }
 
@@ -320,8 +443,11 @@ internal sealed class RouteBoost : Form
             Recognized = recognized;
         }
 
+        internal string Key => Recognized ? Label : Id + ":" + Name;
+
         internal bool IsRunning()
         {
+            if (Id == 0) return false;
             try
             {
                 using (var process = Process.GetProcessById(Id))
