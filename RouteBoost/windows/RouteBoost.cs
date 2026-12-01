@@ -11,6 +11,11 @@ internal sealed class RouteBoost : Form
 {
     private const int ProbeCount = 10;
     private readonly TextBox address = new TextBox();
+    private readonly CheckBox fortniteAuto = new CheckBox();
+    private readonly Label fortniteStatus = new Label();
+    private readonly Timer fortniteTimer = new Timer { Interval = 2000 };
+    private FortniteLog fortniteLog;
+    private bool fortniteReading;
     private readonly Label directResult = new Label();
     private readonly Label tunnelResult = new Label();
     private readonly Label status = new Label();
@@ -31,7 +36,7 @@ internal sealed class RouteBoost : Form
         Text = "RouteBoost";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(585, 330);
+        ClientSize = new Size(585, 400);
         MinimumSize = new Size(540, 360);
         Font = new Font("Segoe UI", 10);
         var layout = new TableLayoutPanel
@@ -46,6 +51,25 @@ internal sealed class RouteBoost : Form
         layout.Controls.Add(Instruction("IP игрового сервера"));
         address.Dock = DockStyle.Top;
         layout.Controls.Add(address);
+        fortniteAuto.Text = "Автоопределение IP в Fortnite";
+        fortniteAuto.AutoSize = true;
+        layout.Controls.Add(fortniteAuto);
+        fortniteStatus.AutoSize = true;
+        layout.Controls.Add(fortniteStatus);
+        fortniteTimer.Tick += async (sender, args) => await UpdateFortniteAddress();
+        fortniteAuto.CheckedChanged += async (sender, args) =>
+        {
+            address.ReadOnly = fortniteAuto.Checked;
+            fortniteLog = fortniteAuto.Checked ? new FortniteLog() : null;
+            fortniteTimer.Enabled = fortniteAuto.Checked;
+            fortniteStatus.Text = "";
+            if (fortniteAuto.Checked)
+            {
+                address.Clear();
+                await UpdateFortniteAddress();
+            }
+        };
+        FormClosed += (sender, args) => fortniteTimer.Dispose();
 
         exportButton = ActionButton("Создать профиль из файла WireGuard…");
         exportButton.Margin = new Padding(3, 10, 3, 7);
@@ -63,6 +87,36 @@ internal sealed class RouteBoost : Form
         address.TextChanged += (sender, args) => ResetResults();
         ResetResults();
         ActiveControl = address;
+    }
+
+    private async Task UpdateFortniteAddress()
+    {
+        if (!address.Enabled || fortniteReading || fortniteLog == null) return;
+        var reader = fortniteLog;
+        fortniteReading = true;
+        try
+        {
+            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FortniteGame", "Saved", "Logs", "FortniteGame.log");
+            var detected = await Task.Run(() => reader.Read(path));
+            if (IsDisposed || reader != fortniteLog || !address.Enabled) return;
+            string value = detected == null ? "" : detected.ToString();
+            if (address.Text != value) address.Text = value;
+            fortniteStatus.Text = detected == null
+                ? "Ожидаю адрес матча в журнале Fortnite."
+                : "Адрес матча найден в журнале Fortnite.";
+        }
+        catch (IOException)
+        {
+            if (!IsDisposed && reader == fortniteLog)
+                fortniteStatus.Text = "Журнал временно недоступен. Повторяю проверку.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            if (!IsDisposed && reader == fortniteLog)
+                fortniteStatus.Text = "Нет доступа к журналу Fortnite.";
+        }
+        finally { fortniteReading = false; }
     }
 
     private static Label Instruction(string text)
@@ -152,7 +206,7 @@ internal sealed class RouteBoost : Form
 
     private void SetControls(bool enabled)
     {
-        address.Enabled = exportButton.Enabled = directButton.Enabled = tunnelButton.Enabled = enabled;
+        fortniteAuto.Enabled = address.Enabled = exportButton.Enabled = directButton.Enabled = tunnelButton.Enabled = enabled;
     }
 
     private static string Describe(List<long> samples)
