@@ -1,0 +1,60 @@
+RouteBoost — подключение Oracle Cloud Always Free
+
+1. Создай SSH-ключ на Windows
+   Открой PowerShell. Если SSH-ключа ещё нет, выполни:
+       ssh-keygen -t ed25519
+   Нажми Enter, чтобы сохранить по стандартному пути. Если ключ уже
+   существует, используй его открытый файл .pub. Скопируй открытый ключ:
+       Get-Content "$env:USERPROFILE\.ssh\id_ed25519.pub" | Set-Clipboard
+   Файл без .pub — приватный ключ. Его загружать в Oracle или отправлять
+   кому-либо не нужно.
+
+2. Создай бесплатную виртуальную машину в Oracle
+   В панели Oracle Cloud открой Compute → Instances → Create instance.
+   Выбери Ubuntu и VM.Standard.E2.1.Micro с меткой Always Free Eligible.
+   В разделе Networking выбери публичную подсеть с доступом в интернет
+   и включи Assign a public IPv4 address. В Add SSH keys вставь ключ
+   из буфера обмена. Создай машину, дождись статуса Running и скопируй
+   её Public IPv4 address.
+
+3. Разреши доступ к серверу
+   В настройках сети Oracle открой Security List подсети или Network
+   Security Group, привязанную к машине. Добавь входящие правила:
+       TCP 22     — SSH для установки
+       UDP 40000  — трафик RouteBoost
+   Если знаешь свой внешний IPv4, укажи его как источник с маской /32.
+   Подставь IP Oracle вместо IP_СЕРВЕРА и проверь вход из PowerShell:
+       ssh ubuntu@IP_СЕРВЕРА
+   Когда откроется терминал Ubuntu, набери exit, чтобы вернуться в Windows.
+
+4. Установи ретранслятор
+   Распакуй весь ZIP RouteBoost. Открой PowerShell в папке, где лежат
+   RouteBoost.exe, relay-linux-amd64 и папка deploy. Выполни:
+       .\deploy\deploy-relay.ps1 -Server ubuntu@IP_СЕРВЕРА
+   В конце скрипт напечатает Address и Key. Сохрани их у себя.
+   Если обновляешь уже установленный ретранслятор, добавь -KeepKey,
+   чтобы сохранить прежний ключ.
+
+5. Подключи его в RouteBoost
+   Запусти RouteBoost.exe и подтверди запрос Windows. Открой
+   Settings → Relays → Add relay. В поле Address вставь адрес из
+   PowerShell (публичный_IP:40000), в Key — выданный ключ. Если есть
+   поле названия, укажи Oracle. Сохрани сервер. Выбери игру, нажми
+   «Ускорить» и запусти игру. IP игрового сервера вводить не нужно.
+
+Если не получается
+   ssh не найден — установи «Клиент OpenSSH» через дополнительные
+   компоненты Windows.
+   SSH не подключается — проверь публичный IPv4, правило TCP 22,
+   логин ubuntu и наличие открытого ключа на сервере.
+   RouteBoost не видит ретранслятор — проверь правило UDP 40000 и
+   правильность Key. На сервере проверь:
+       sudo systemctl is-active lowpath-relay
+   Try it on this PC — локальный тест. Он проверяет работу клиента,
+   но не уменьшает пинг. Эффект через Oracle зависит от маршрута.
+
+Документация Oracle:
+https://docs.oracle.com/en-us/iaas/Content/Compute/tutorials/first-linux-instance/overview.htm
+
+Документация по ретранслятору:
+https://github.com/justwelldone29-cmd/gpt3d-dark-fantasy-/blob/routeboost-lowpath/RouteBoost-Lowpath/deploy/README.md
