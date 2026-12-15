@@ -15,9 +15,9 @@ public class MainActivity extends Activity {
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
-        getWindow().setFlags(1024,1024);
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().setNavigationBarColor(Color.BLACK);
-        getWindow().getDecorView().setSystemUiVisibility(5894);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         showCard();
     }
     private TextView text(String s,int size,int color){
@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
         TextView body=text("Среди всех людей\nмне повезло встретить тебя.\n\nСпасибо, что ты есть.\nТы — моё самое тёплое\nсовпадение.",17,0xffe6c6d5);
         body.setLineSpacing(dp(5),1);l.addView(body);
         TextView open=text("[ открыть цветок ]",16,PINK);open.setPadding(dp(18),dp(22),dp(18),dp(22));
-        l.addView(open);open.setOnClickListener(v->{open.setEnabled(false);l.animate().alpha(0f).translationY(-dp(12)).setDuration(380).withEndAction(()->showRose()).start();});
+        l.addView(open);open.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ showRose(); }});
         place(f,l,-1,-2,Gravity.CENTER,0);
         setContentView(f);
     }
@@ -43,8 +43,8 @@ public class MainActivity extends Activity {
         FrameLayout f=base();rose=new RoseView();place(f,rose,-1,-1,Gravity.CENTER,0);
         TextView dedication=text("for you <3",19,PINK);place(f,dedication,-1,dp(50),Gravity.BOTTOM,76);
         TextView photo=text("Выбрать фото",15,PINK);place(f,photo,-1,dp(54),Gravity.BOTTOM,4);
-        photo.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);try{startActivityForResult(i,77);}catch(Exception e){Toast.makeText(this,"Галерея недоступна",Toast.LENGTH_SHORT).show();}});
-        TextView back=text("[ открытка ]",11,0xffb889a0);place(f,back,-1,dp(26),Gravity.TOP,0);back.setOnClickListener(v->showCard());
+        photo.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);try{startActivityForResult(i,77);}catch(Exception e){Toast.makeText(MainActivity.this,"Галерея недоступна",Toast.LENGTH_SHORT).show();} }});
+        TextView back=text("[ открытка ]",11,0xffb889a0);place(f,back,-1,dp(26),Gravity.TOP,0);back.setOnClickListener(new View.OnClickListener(){public void onClick(View v){showCard();}});
         setContentView(f);
         dedication.setAlpha(0f);photo.setAlpha(0f);back.setAlpha(0f);
         dedication.animate().alpha(1f).setStartDelay(2200).setDuration(1000).start();
@@ -53,14 +53,14 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if(request==77&&result==RESULT_OK&&data!=null&&rose!=null){
+        if(request==77&&result==RESULT_OK&&data!=null&&data.getData()!=null&&rose!=null){
             try{
                 BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
                 try(InputStream s=getContentResolver().openInputStream(data.getData())){BitmapFactory.decodeStream(s,null,o);}
                 o.inSampleSize=1;while(Math.max(o.outWidth,o.outHeight)/o.inSampleSize>1024)o.inSampleSize*=2;
                 o.inJustDecodeBounds=false;
                 try(InputStream s=getContentResolver().openInputStream(data.getData())){Bitmap b=BitmapFactory.decodeStream(s,null,o);if(b!=null)rose.setPhoto(b);}
-            }catch(Exception e){Toast.makeText(this,"Не удалось открыть фото",Toast.LENGTH_SHORT).show();}
+            }catch(Exception | OutOfMemoryError e){Toast.makeText(this,"Не удалось открыть фото",Toast.LENGTH_SHORT).show();}
         }
     }
     class RoseView extends View {
@@ -113,16 +113,16 @@ public class MainActivity extends Activity {
 "000000000000000000000000000000000056044600000000000000000000"};
         private final Paint p=new Paint(3);
         private final String glyphs=" .:ox%#&@#";
-        private int cols=60,rows=47;
+        private int cols=60,rows=reference.length;
         private int[] values=new int[cols*rows];
         private long start=android.os.SystemClock.uptimeMillis();
         private boolean photo=false;
         RoseView(){
             super(MainActivity.this);
             p.setTypeface(Typeface.MONOSPACE);p.setTextAlign(Paint.Align.CENTER);p.setFakeBoldText(true);
-            for(int y=0;y<rows;y++)for(int x=0;x<cols;x++)values[y*cols+x]=reference[y].charAt(x)-'0';
+            for(int y=0;y<rows;y++)for(int x=0;x<Math.min(cols,reference[y].length());x++)values[y*cols+x]=Math.max(0,Math.min(9,reference[y].charAt(x)-'0'));
             setContentDescription("ASCII роза. Нажмите для повторного раскрытия.");
-            setOnClickListener(v->{start=android.os.SystemClock.uptimeMillis();invalidate();});
+            setOnClickListener(new View.OnClickListener(){ public void onClick(View v){start=android.os.SystemClock.uptimeMillis();invalidate();} });
         }
         float smooth(float a){a=Math.max(0,Math.min(1,a));return a*a*(3-2*a);}
         void setPhoto(Bitmap b){
@@ -139,6 +139,7 @@ public class MainActivity extends Activity {
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);c.drawColor(Color.BLACK);
             float t=(android.os.SystemClock.uptimeMillis()-start)/1000f;
+            if(getWidth()<=0||getHeight()<=0||cols<=0||rows<=0)return;
             float dx=Math.min(getWidth()*.565f/cols,getHeight()*.36f/(rows*1.40f)),dy=dx*1.40f;
             float cx=getWidth()*.49f,cy=getHeight()*.487f;
             p.setTextSize(dx*1.60f);
@@ -156,11 +157,11 @@ public class MainActivity extends Activity {
                 float shade=(.12f+.88f*v/9f)*(.98f+.02f*(float)Math.sin(t*1.3+x*.3+y*.17));
                 p.setColor(Color.rgb((int)(207*shade),(int)(163*shade),(int)(185*shade)));
                 p.setAlpha((int)(255*reveal));
-                char ch=glyphs.charAt(v);
+                char ch=glyphs.charAt(Math.min(glyphs.length()-1,v));
                 if(v>=7)ch="##%@&".charAt((x*13+y*7)%5); 
                 c.drawText(String.valueOf(ch),cx+xx,cy+yy+baseline,p);
             }
-            postInvalidateDelayed(t<4?33:90);
+            if(t<4f && isAttachedToWindow())postInvalidateDelayed(45);
         }
     }
 }
