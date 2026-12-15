@@ -41,10 +41,10 @@ public class MainActivity extends Activity {
     }
     private void showRose(){
         FrameLayout f=base();rose=new RoseView();place(f,rose,-1,-1,Gravity.CENTER,0);
-        TextView dedication=text("for you <3",19,PINK);place(f,dedication,-1,dp(50),Gravity.BOTTOM,94);
-        TextView photo=text("Выбрать фото",15,PINK);place(f,photo,-1,dp(54),Gravity.BOTTOM,32);
+        TextView dedication=text("for @kikikikii11",19,PINK);place(f,dedication,-1,dp(50),Gravity.BOTTOM,76);
+        TextView photo=text("Выбрать фото",15,PINK);place(f,photo,-1,dp(54),Gravity.BOTTOM,4);
         photo.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);try{startActivityForResult(i,77);}catch(Exception e){Toast.makeText(this,"Галерея недоступна",Toast.LENGTH_SHORT).show();}});
-        TextView back=text("[ открытка ]",11,0xffb889a0);place(f,back,-1,dp(32),Gravity.BOTTOM,3);back.setOnClickListener(v->showCard());
+        TextView back=text("[ открытка ]",11,0xffb889a0);place(f,back,-1,dp(26),Gravity.TOP,0);back.setOnClickListener(v->showCard());
         setContentView(f);
         dedication.setAlpha(0f);photo.setAlpha(0f);back.setAlpha(0f);
         dedication.animate().alpha(1f).setStartDelay(2200).setDuration(1000).start();
@@ -64,101 +64,103 @@ public class MainActivity extends Activity {
         }
     }
     class RoseView extends View {
-        private final Paint p=new Paint(3), q=new Paint(3);
-        private final String glyphs=":;ox%#&@";
-        private final int N=61;
-        private final Bitmap canvasBitmap=Bitmap.createBitmap(366,366,Bitmap.Config.ARGB_8888);
-        private final Bitmap small=Bitmap.createBitmap(N,N,Bitmap.Config.ARGB_8888);
-        private final Canvas petals=new Canvas(canvasBitmap), sampler=new Canvas(small);
-        private final Rect smallRect=new Rect(0,0,N,N);
-        private final Paint filter=new Paint(Paint.FILTER_BITMAP_FLAG);
-        private final int[] pixels=new int[N*N];
-        private final String[] symbols=new String[glyphs.length()];
+        private final String[] reference = {"000000000000000000000000000000000000000000000000000000000000",
+"000000000000000000000000000343444556000000000000000000000000",
+"000000000000000008886223343556677688881000000000000000000000",
+"000000000000000888822343688832222222285981000000000000000000",
+"000000000000078877295889222273844455522288911400000000000000",
+"000000000000788822478833688578988888655527767111000000000000",
+"000000000058882265588267776678998888866772726556223000000000",
+"000000000498222212282777676622228888876677282889628700000000",
+"000000000892447777222877621144342788727688888289862788000000",
+"000000008837477651446787135554434278282678988838886288000000",
+"000000078838655614465652465654342422887178887973888722800000",
+"000008588837655224454413545554432311767727778882899862800000",
+"000096888825586247664413442344322327566872777889288876280000",
+"000888888834587277765143322343322315556742677888288875280000",
+"000889888824472877775153322223321214466892677888733223635000",
+"000888888724762887766414222222211253567882677989718888716000",
+"009899877727882887876514221122211134577772788899287898728700",
+"008889877288882887766542121112221123676727788888727778828500",
+"088877777288882887765444112001111434666527888889266788156870",
+"068887777298872677655341461000011235556728888988267668156840",
+"058887772588787266654332116777800114452177888888265778156750",
+"088822232888877286654322220118655561615667787788166678257855",
+"077488777288876617654432211120000123145556677782566782667837",
+"088988733287776551663221110210000011334466678926556781568940",
+"008887677388765641775534333233322222221222882266567782678880",
+"088977766528762253111544555565554444446678227766667462677880",
+"088777676651624555333114556666666665667882677766674452767820",
+"088776666776155275446421156666766889621127777777685581167900",
+"087776767776277787763545511477778766155677777777755674822200",
+"097777777777248871556665665221118411456678777778455249899500",
+"087777677788244336776777776656562132446676777784562556898800",
+"008776777887724556777777777766665564455558467843425565577880",
+"008877788888882457777778877877767467555648828422577777774880",
+"000777888888888226777777877777777627775556882242227777728800",
+"000077888888888872567788888777676674277774882666662222288900",
+"000087889888888887256777767777776777734449926666666677888100",
+"000008889888787777722677766788777788998892266666566678890000",
+"000000988888887877877227777788999898222227776665667888800000",
+"000000889998888877777732119896672222877777676666577798500000",
+"000000189998887777777726663283226777777777666666678778000000",
+"000000088998888877777726667898277677777777776677778760000000",
+"000000088888898887777827668882666777777777777778778000000000",
+"000000008898888988787884668892666777877788887687781000000000",
+"000000008898888988888873768826677677888888656588800000000000",
+"000000000008899988888889788366666778789666567788500000000000",
+"000000000000000577755000000005777755666567799885000000000000",
+"000000000000000000000000000000000056044600000000000000000000"};
+        private final Paint p=new Paint(3);
+        private final String glyphs=" .:ox%#&@#";
+        private int cols=60,rows=47;
+        private int[] values=new int[cols*rows];
         private long start=android.os.SystemClock.uptimeMillis();
-        private boolean photo=false, finished=false;
+        private boolean photo=false;
         RoseView(){
             super(MainActivity.this);
             p.setTypeface(Typeface.MONOSPACE);p.setTextAlign(Paint.Align.CENTER);p.setFakeBoldText(true);
-            for(int i=0;i<symbols.length;i++)symbols[i]=String.valueOf(glyphs.charAt(i));
-            setContentDescription("Раскрывающаяся роза. Нажмите, чтобы повторить.");
-            setOnClickListener(v->{if(!photo){start=android.os.SystemClock.uptimeMillis();finished=false;invalidate();}});
+            for(int y=0;y<rows;y++)for(int x=0;x<cols;x++)values[y*cols+x]=reference[y].charAt(x)-'0';
+            setContentDescription("ASCII роза. Нажмите для повторного раскрытия.");
+            setOnClickListener(v->{start=android.os.SystemClock.uptimeMillis();invalidate();});
         }
-        float clamp(float a){return Math.max(0,Math.min(1,a));}
-        float ease(float a){a=clamp(a);return a*a*(3-2*a);}
-        void makeRose(float time){
-            petals.drawColor(Color.BLACK);
-            petals.save();petals.translate(183,183);
-            // Each petal unfolds independently, from the inner bud to the outer rim.
-            // Broad curled lips and asymmetrical overlapping layers create a rose, not a rosette of radial spokes.
-            float[] lengths={156,137,111,85,62,43,26};
-            int[] counts={5,5,5,4,4,3,2};
-            for(int ring=0;ring<lengths.length;ring++){
-                float delay=(lengths.length-1-ring)*.34f;
-                for(int i=0;i<counts[ring];i++){
-                    float a=ease((time-delay-i*.085f)/1.55f);
-                    if(a<=.001f)continue;
-                    float R=lengths[ring];
-                    float L=R*(.15f+.85f*a);
-                    float W=R*(.16f+.53f*a);
-                    float angle=360f*i/counts[ring]+ring*42f+(i%2==0?7:-9)+(1-a)*36;
-                    petals.save();petals.rotate(angle);
-                    // The lip is offset and folds back; the dark base is covered by the following layers.
-                    Path shape=new Path();
-                    shape.moveTo(-W*.18f,L*.13f);
-                    shape.cubicTo(-W*.82f,-L*.03f,-W*1.23f,-L*.49f,-W*.98f,-L*.77f);
-                    shape.cubicTo(-W*.74f,-L*1.01f,-W*.24f,-L*1.08f,W*.17f,-L*.99f);
-                    shape.cubicTo(W*.60f,-L*1.14f,W*1.14f,-L*.91f,W*1.12f,-L*.60f);
-                    shape.cubicTo(W*1.08f,-L*.23f,W*.43f,L*.15f,-W*.18f,L*.13f);
-                    shape.close();
-                    q.setStyle(Paint.Style.FILL);q.setAlpha(255);
-                    q.setShader(new LinearGradient(-W*.48f,-L*.97f,W*.32f,L*.09f,
-                        new int[]{0xffffeeee,0xfff0a0b3,0xff8a435e,0xff3f1e32,0xff140910},
-                        new float[]{0f,.19f,.43f,.74f,1f},Shader.TileMode.CLAMP));
-                    petals.drawPath(shape,q);q.setShader(null);
-                    petals.save();petals.clipPath(shape);
-                    Path curl=new Path();curl.moveTo(-W*.96f,-L*.73f);
-                    curl.cubicTo(-W*.58f,-L*1.05f,-W*.18f,-L*.86f,W*.18f,-L*.91f);
-                    curl.cubicTo(W*.62f,-L*1.03f,W*.91f,-L*.81f,W*1.10f,-L*.60f);
-                    q.setStyle(Paint.Style.STROKE);q.setStrokeCap(Paint.Cap.ROUND);q.setStrokeWidth(Math.max(2,L*.07f));q.setColor(0xff9d536d);petals.drawPath(curl,q);
-                    q.setStrokeWidth(Math.max(1.3f,L*.027f));q.setColor(0xffffd6e0);petals.drawPath(curl,q);
-                    petals.restore();petals.restore();
-                }
-            }
-            petals.restore();
-            sampler.drawBitmap(canvasBitmap,null,smallRect,filter);small.getPixels(pixels,0,N,0,0,N,N);
-        }
+        float smooth(float a){a=Math.max(0,Math.min(1,a));return a*a*(3-2*a);}
         void setPhoto(Bitmap b){
-            photo=true;float scale=Math.min(366f/b.getWidth(),366f/b.getHeight());
-            int w=Math.round(b.getWidth()*scale),h=Math.round(b.getHeight()*scale);
-            petals.drawColor(Color.BLACK);petals.drawBitmap(b,null,new Rect((366-w)/2,(366-h)/2,(366+w)/2,(366+h)/2),filter);
-            sampler.drawBitmap(canvasBitmap,null,smallRect,filter);small.getPixels(pixels,0,N,0,0,N,N);
-            b.recycle();invalidate();
+            photo=true;cols=60;rows=Math.max(1,Math.min(90,Math.round(60f*b.getHeight()/b.getWidth()/1.4f)));
+            Bitmap scaled=Bitmap.createScaledBitmap(b,cols,rows,true);
+            values=new int[cols*rows];
+            for(int y=0;y<rows;y++)for(int x=0;x<cols;x++){
+                int color=scaled.getPixel(x,y);
+                float lum=(.299f*Color.red(color)+.587f*Color.green(color)+.114f*Color.blue(color))/255f;
+                values[y*cols+x]=Math.min(9,Math.round(lum*9));
+            }
+            if(scaled!=b)scaled.recycle();b.recycle();start=android.os.SystemClock.uptimeMillis();invalidate();
         }
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);c.drawColor(Color.BLACK);
-            float time=(android.os.SystemClock.uptimeMillis()-start)/1000f;
-            if(!photo&&!finished){makeRose(Math.min(time,4.1f));if(time>=4.1f)finished=true;}
-            float size=Math.min(getWidth()*.86f,getHeight()*.49f);
-            float cell=size/N;
-            float cx=getWidth()/2f,cy=getHeight()*.44f;
-            c.save();c.translate(cx,cy);
-            float breathe=1f+(finished&&!photo?.008f*(float)Math.sin(time*1.8f):0);
-            c.scale(breathe,breathe);
-            p.setTextSize(cell*1.54f);
+            float t=(android.os.SystemClock.uptimeMillis()-start)/1000f;
+            float dx=Math.min(getWidth()*.565f/cols,getHeight()*.36f/(rows*1.40f)),dy=dx*1.40f;
+            float cx=getWidth()*.49f,cy=getHeight()*.487f;
+            p.setTextSize(dx*1.60f);
             float baseline=-(p.ascent()+p.descent())*.5f;
-            for(int y=0;y<N;y++)for(int x=0;x<N;x++){
-                int color=pixels[y*N+x];
-                float lum=(.299f*Color.red(color)+.587f*Color.green(color)+.114f*Color.blue(color))/255f;
-                if(lum<.04f)continue;
-                float v=(float)Math.pow(lum,.58f);
-                int ix=Math.min(glyphs.length()-1,(int)(v*(glyphs.length()-1)));
-                float br=.26f+.74f*v;
-                if(!photo)br*=.97f+.03f*(float)Math.sin(time*1.5+x*.34+y*.15);
-                p.setColor(Color.rgb(Math.min(255,(int)(255*br)),Math.min(255,(int)((140+92*v)*br)),Math.min(255,(int)((178+62*v)*br))));
-                c.drawText(symbols[ix],(x-(N-1)/2f)*cell,(y-(N-1)/2f)*cell+baseline,p);
+            for(int y=0;y<rows;y++)for(int x=0;x<cols;x++){
+                int v=values[y*cols+x];if(v==0)continue;
+                float px=(x-(cols-1)/2f)*dx,py=(y-(rows-1)/2f)*dy;
+                float r=(float)Math.hypot(px,py)/(cols*dx*.69f);
+                float angle=(float)Math.atan2(py,px);
+                float reveal=smooth((t-r*2.35f-.13f*(float)Math.sin(angle*5))/1.3f);
+                if(reveal<=0)continue;
+                float fold=.22f+.78f*reveal, twist=(1-reveal)*.65f;
+                float xx=(float)(px*Math.cos(twist)-py*Math.sin(twist))*fold;
+                float yy=(float)(px*Math.sin(twist)+py*Math.cos(twist))*fold;
+                float shade=(.12f+.88f*v/9f)*(.98f+.02f*(float)Math.sin(t*1.3+x*.3+y*.17));
+                p.setColor(Color.rgb((int)(207*shade),(int)(163*shade),(int)(185*shade)));
+                p.setAlpha((int)(255*reveal));
+                char ch=glyphs.charAt(v);
+                if(v>=7)ch="##%@&".charAt((x*13+y*7)%5); 
+                c.drawText(String.valueOf(ch),cx+xx,cy+yy+baseline,p);
             }
-            c.restore();
-            if(!photo)postInvalidateDelayed(finished?80:34);
+            postInvalidateDelayed(t<4?33:90);
         }
     }
 }
