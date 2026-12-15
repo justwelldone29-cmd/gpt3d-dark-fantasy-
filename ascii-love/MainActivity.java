@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     }
     private void showRose(){
         FrameLayout f=base();rose=new RoseView();place(f,rose,-1,-1,Gravity.CENTER,0);
-        TextView dedication=text("for @kikikikii11",19,PINK);place(f,dedication,-1,dp(50),Gravity.BOTTOM,76);
+        TextView dedication=text("for you <3",19,PINK);place(f,dedication,-1,dp(50),Gravity.BOTTOM,76);
         TextView photo=text("Выбрать фото",15,PINK);place(f,photo,-1,dp(54),Gravity.BOTTOM,4);
         photo.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);try{startActivityForResult(i,77);}catch(Exception e){Toast.makeText(this,"Галерея недоступна",Toast.LENGTH_SHORT).show();}});
         TextView back=text("[ открытка ]",11,0xffb889a0);place(f,back,-1,dp(26),Gravity.TOP,0);back.setOnClickListener(v->showCard());
