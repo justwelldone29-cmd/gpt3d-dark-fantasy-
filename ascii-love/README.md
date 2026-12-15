@@ -1,3 +1,3 @@
-# ASCII Love
+# For you — ASCII rose
 
-A small offline Android gift in Russian. Animated ASCII heart and seven affectionate notes. No permissions, no tracking, no network. Android 6.0+. GitHub Actions builds and signs ForYou.apk; download the ForYou-APK artifact, unzip it and share the APK. Each CI build uses a fresh test signing key, so uninstall an older build before replacing it.
+An offline Android love card opening into an animated rose rendered from hundreds of shaded ASCII characters. Optional photo picker transforms an image on-device. No permissions or network access. Android 6+. Download the signed ForYou.apk from the Actions artifact.
