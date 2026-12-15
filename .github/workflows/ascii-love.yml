@@ -1,0 +1,40 @@
+name: Build ASCII Love APK
+on:
+  push:
+    branches: [ascii-love]
+    paths: ['ascii-love/**', '.github/workflows/ascii-love.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          bt="$sdk/build-tools/35.0.0"
+          jar="$sdk/platforms/android-35/android.jar"
+          mkdir -p build-love/classes build-love/dex
+          "$bt/aapt2" link -I "$jar" --manifest ascii-love/AndroidManifest.xml -o build-love/base.apk
+          javac -encoding UTF-8 -source 8 -target 8 -classpath "$jar" -d build-love/classes ascii-love/MainActivity.java
+          jar cf build-love/classes.jar -C build-love/classes .
+          "$bt/d8" --lib "$jar" --min-api 23 --output build-love/dex build-love/classes.jar
+          (cd build-love/dex && zip -q -j ../base.apk classes.dex)
+          "$bt/zipalign" -f 4 build-love/base.apk build-love/aligned.apk
+          keytool -genkeypair -keystore build-love/gift.jks -storepass android -keypass android -alias gift -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=ASCII Love"
+          "$bt/apksigner" sign --ks build-love/gift.jks --ks-pass pass:android --key-pass pass:android --out build-love/ForYou.apk build-love/aligned.apk
+          "$bt/apksigner" verify --verbose build-love/ForYou.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ForYou-APK
+          path: build-love/ForYou.apk
+          if-no-files-found: error
