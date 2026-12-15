@@ -5,7 +5,7 @@ on:
     paths: ['ascii-love/**', '.github/workflows/ascii-love.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -45,3 +45,14 @@ jobs:
           name: ForYou-APK
           path: build-love/ForYou.apk
           if-no-files-found: error
+      - name: Publish direct APK on branch
+        if: github.ref == 'refs/heads/ascii-love'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p downloads
+          cp build-love/ForYou.apk downloads/ForYou.apk
+          git add -f downloads/ForYou.apk
+          git commit -m "Publish signed ForYou APK [skip ci]"
+          git push origin HEAD:ascii-love
